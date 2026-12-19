@@ -1,0 +1,84 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer AI Radar Wave / Ring 1 -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2"
+        android:strokeAlpha="0.30"
+        android:pathData="M54,16 A36,36 0 1,1 53.9,16" />
+
+    <!-- Outer AI Radar Wave / Ring 2 -->
+    <path
+        android:strokeColor="#818CF8"
+        android:strokeWidth="2.5"
+        android:strokeAlpha="0.45"
+        android:pathData="M54,23 A29,29 0 1,1 53.9,23" />
+
+    <!-- Solid Location Beacon / Shield Body -->
+    <path
+        android:fillColor="#4F46E5"
+        android:pathData="M54,26
+                          C41.8,26 32,35.8 32,48
+                          C32,63.5 50.5,80.5 52.8,82.5
+                          C53.5,83.1 54.5,83.1 55.2,82.5
+                          C57.5,80.5 76,63.5 76,48
+                          C76,35.8 66.2,26 54,26 Z" />
+
+    <!-- Inner Bright Gradient Highlight -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M54,28
+                          C43.2,28 34.5,36.7 34.5,47.5
+                          C34.5,60.8 50.5,76.5 53.2,78.8
+                          C53.7,79.2 54.3,79.2 54.8,78.8
+                          C57.5,76.5 73.5,60.8 73.5,47.5
+                          C73.5,36.7 64.8,28 54,28 Z" />
+
+    <!-- Center Magnifying Glass Lens / Core Circle -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M54,34 A14,14 0 1,1 53.9,34" />
+
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M54,36 A12,12 0 1,1 53.9,36" />
+
+    <!-- Magnifying Glass Diagonal Handle -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M63,57 L72,66" />
+
+    <!-- Central AI Four-Point Sparkle Star (✦) in Brilliant Cyan & White -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,39
+                          C54,43 51,46 47,46
+                          C51,46 54,49 54,53
+                          C54,49 57,46 61,46
+                          C57,46 54,43 54,39 Z" />
+
+    <!-- Glowing White Star Center Core -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,42
+                          C54,44.5 52.5,46 50,46
+                          C52.5,46 54,47.5 54,50
+                          C54,47.5 55.5,46 58,46
+                          C55.5,46 54,44.5 54,42 Z" />
+
+    <!-- Secondary Mini Sparkle Star at Upper Right -->
+    <path
+        android:fillColor="#FCD34D"
+        android:pathData="M73,26
+                          C73,28 71.5,29.5 69.5,29.5
+                          C71.5,29.5 73,31 73,33
+                          C73,31 74.5,29.5 76.5,29.5
+                          C74.5,29.5 73,28 73,26 Z" />
+
+</vector>

@@ -1,0 +1,425 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function ownsUser(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function validProfilePhoto(data, userId) {
+      return !data.keys().hasAny(['photoUrl', 'photoPublicId'])
+          || (data.keys().hasAll(['photoUrl', 'photoPublicId'])
+              && data.photoPublicId is string
+              && data.photoPublicId.size() <= 256
+              && data.photoPublicId.matches(
+                  '^lostfoundai/' + userId + '/profile/[a-f0-9]{32}$'
+              )
+              && data.photoUrl is string
+              && data.photoUrl.size() <= 2048
+              && data.photoUrl.matches(
+                  'https://res[.]cloudinary[.]com/dtbcar6yu/image/upload/v[0-9]+/'
+                  + data.photoPublicId + '[.](jpg|jpeg|png|webp)'
+              ));
+    }
+
+    function validReport(data) {
+      return data.keys().hasAll([
+            'userId', 'type', 'itemName', 'category', 'description',
+            'location', 'date', 'status', 'createdAt'
+          ])
+          && data.userId is string
+          && data.type in ['lost', 'found']
+          && data.itemName is string
+          && data.itemName.size() > 0
+          && data.itemName.size() <= 120
+          && data.category is string
+          && data.category.size() <= 80
+          && data.description is string
+          && data.description.size() <= 2000
+          && data.location is string
+          && data.location.size() <= 240
+          && data.date is string
+          && data.date.size() <= 80
+          && data.status in ['draft', 'active', 'returned', 'resolved']
+          && data.createdAt is timestamp
+          && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp)
+          && (!data.keys().hasAny(['currentLocation'])
+              || data.currentLocation is string
+                  && data.currentLocation.size() <= 240)
+          && (!data.keys().hasAny(['color'])
+              || data.color is string && data.color.size() <= 64)
+          && (!data.keys().hasAny(['hasVerificationQuestion'])
+              || data.hasVerificationQuestion is bool)
+          && (!data.keys().hasAny(['geoLat'])
+              || data.geoLat is number)
+          && (!data.keys().hasAny(['geoLng'])
+              || data.geoLng is number)
+          && (!data.keys().hasAny(['geohash'])
+              || data.geohash is string && data.geohash.size() <= 12)
+          && (!data.keys().hasAny(['media'])
+              || data.media is list)
+          && (!data.keys().hasAny(['mediaUrls'])
+              || data.mediaUrls is list)
+          && (!data.keys().hasAny(['mediaPublicIds'])
+              || data.mediaPublicIds is list);
+    }
+
+    function validReportCreate(data) {
+      return data.keys().hasOnly([
+            'userId', 'type', 'itemName', 'category', 'description',
+            'location', 'date', 'status', 'createdAt', 'updatedAt',
+            'currentLocation', 'color', 'hasVerificationQuestion',
+            'geoLat', 'geoLng', 'geohash'
+          ])
+          && validReport(data);
+    }
+
+    function claimReport(claim) {
+      return get(/databases/$(database)/documents/reports/$(claim.reportId)).data;
+    }
+
+    function claimReportOwner(claim) {
+      return signedIn() && claimReport(claim).userId == request.auth.uid;
+    }
+
+    function ownsClaim(claim) {
+      return signedIn() && claim.claimantId == request.auth.uid;
+    }
+
+    function claimIsApproved(claimId) {
+      return get(/databases/$(database)/documents/claims/$(claimId))
+              .data.status in ['Approved', 'Returned'];
+    }
+
+    function claimCanChat(claimId) {
+      return get(/databases/$(database)/documents/claims/$(claimId))
+              .data.status in [
+                'Pending', 'Under Review', 'Approved', 'Returned'
+              ];
+    }
+
+    function validClaimStatusTransition(previous, next) {
+      return (previous == 'Pending'
+              && next in ['Under Review', 'Approved', 'Rejected'])
+          || (previous == 'Under Review'
+              && next in ['Approved', 'Rejected']);
+    }
+
+    match /users/{userId} {
+      allow read: if ownsUser(userId) || isAdmin();
+
+      allow create: if ownsUser(userId)
+          && request.resource.data.keys().hasOnly([
+            'name', 'email', 'phone', 'createdAt', 'updatedAt', 'role',
+            'photoUrl', 'photoPublicId'
+          ])
+          && (!request.resource.data.keys().hasAny(['role'])
+              || request.resource.data.role == 'user')
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.phone is string
+          && request.resource.data.phone.size() <= 40
+          && request.resource.data.createdAt == request.time
+          && validProfilePhoto(request.resource.data, userId);
+
+      allow update: if ownsUser(userId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'name', 'phone', 'updatedAt', 'photoUrl', 'photoPublicId'
+              ])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.phone is string
+          && request.resource.data.phone.size() <= 40
+          && (!request.resource.data.keys().hasAny(['updatedAt'])
+              || request.resource.data.updatedAt == request.time)
+          && validProfilePhoto(request.resource.data, userId);
+
+      allow delete: if ownsUser(userId) || isAdmin();
+
+      match /fcmTokens/{tokenId} {
+        allow read: if ownsUser(userId);
+        allow create, update: if ownsUser(userId)
+            && request.resource.data.keys().hasOnly([
+              'token', 'platform', 'updatedAt'
+            ])
+            && request.resource.data.keys().hasAll([
+              'token', 'platform', 'updatedAt'
+            ])
+            && request.resource.data.token is string
+            && request.resource.data.token.size() > 0
+            && request.resource.data.token.size() <= 4096
+            && request.resource.data.platform == 'android'
+            && request.resource.data.updatedAt == request.time;
+        allow delete: if ownsUser(userId);
+      }
+
+      match /settings/{settingId} {
+        allow read, write: if ownsUser(userId) || isAdmin();
+      }
+    }
+
+    match /reports/{reportId} {
+      allow read: if signedIn()
+          && (resource.data.status == 'active'
+              || ownsUser(resource.data.userId)
+              || isAdmin());
+
+      allow create: if signedIn()
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.status in ['draft', 'active']
+          && !request.resource.data.keys().hasAny([
+            'media', 'mediaUrls', 'mediaPublicIds'
+          ])
+          && validReportCreate(request.resource.data);
+
+      allow update: if signedIn()
+          && (isAdmin()
+              || (ownsUser(resource.data.userId)
+                  && request.resource.data.userId == resource.data.userId
+                  && request.resource.data.type == resource.data.type
+                  && request.resource.data.createdAt == resource.data.createdAt
+                  && request.resource.data.diff(resource.data).affectedKeys()
+                      .hasOnly([
+                        'itemName', 'category', 'description', 'location',
+                        'date', 'status', 'updatedAt', 'currentLocation',
+                        'color', 'media'
+                      ])
+                  && (!request.resource.data.diff(resource.data).affectedKeys()
+                        .hasAny(['media'])
+                      || (resource.data.status == 'draft'
+                          && request.resource.data.keys().hasAny(['media'])
+                          && request.resource.data.media is list
+                          && request.resource.data.media.size() <= 8))
+                  && validReport(request.resource.data)));
+
+      allow delete: if isAdmin() || ownsUser(resource.data.userId);
+
+      match /private/verification {
+        allow read: if isAdmin()
+            || ownsUser(get(/databases/$(database)/documents/reports/$(reportId)).data.userId);
+        allow write: if false;
+      }
+    }
+
+    match /claims/{claimId} {
+      allow create: if signedIn()
+          && request.resource.data.keys().hasOnly([
+            'reportId', 'reportName', 'claimantId', 'reportOwnerId', 'status',
+            'createdAt', 'updatedAt', 'hasVerificationQuestion', 'verificationPassed'
+          ])
+          && request.resource.data.reportId is string
+          && request.resource.data.reportName is string
+          && request.resource.data.reportName.size() <= 120
+          && claimReport(request.resource.data).itemName
+              == request.resource.data.reportName
+          && request.resource.data.claimantId == request.auth.uid
+          && (!request.resource.data.keys().hasAny(['reportOwnerId'])
+              || (request.resource.data.reportOwnerId is string
+                  && request.resource.data.reportOwnerId
+                      == claimReport(request.resource.data).userId))
+          && request.resource.data.status == 'Pending'
+          && request.resource.data.createdAt == request.time
+          && claimReport(request.resource.data).type == 'found'
+          && claimReport(request.resource.data).status == 'active'
+          && claimReport(request.resource.data).userId != request.auth.uid;
+
+      allow read: if isAdmin()
+          || ownsClaim(resource.data)
+          || claimReportOwner(resource.data);
+
+      allow update: if isAdmin()
+          || (claimReportOwner(resource.data)
+              && resource.data.claimantId != request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status', 'updatedAt'])
+              && validClaimStatusTransition(
+                  resource.data.status,
+                  request.resource.data.status
+              )
+              && request.resource.data.updatedAt == request.time);
+
+      allow delete: if isAdmin()
+          || ownsClaim(resource.data);
+
+      match /private/verification {
+        allow read: if isAdmin()
+            || ownsClaim(get(/databases/$(database)/documents/claims/$(claimId)).data)
+            || claimReportOwner(
+                get(/databases/$(database)/documents/claims/$(claimId)).data
+            );
+
+        allow create, update: if isAdmin()
+            || (ownsClaim(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                )
+                && get(/databases/$(database)/documents/claims/$(claimId))
+                    .data.status in ['Pending', 'Under Review']
+                && request.resource.data.keys().hasOnly([
+                  'verificationInfo', 'verificationQuestion', 'verificationStatus',
+                  'proofPhotoUrl', 'proofPhotoPublicId', 'updatedAt'
+                ])
+                && request.resource.data.verificationInfo is string
+                && request.resource.data.verificationInfo.size() <= 4000
+                && request.resource.data.updatedAt == request.time);
+
+        allow delete: if isAdmin()
+            || ownsClaim(
+                get(/databases/$(database)/documents/claims/$(claimId)).data
+            );
+      }
+
+      match /private/handover {
+        allow read: if isAdmin()
+            || ownsClaim(get(/databases/$(database)/documents/claims/$(claimId)).data)
+            || claimReportOwner(
+                get(/databases/$(database)/documents/claims/$(claimId)).data
+            );
+        allow write: if false;
+      }
+
+      match /contacts/{contactUserId} {
+        allow read: if signedIn()
+            && claimIsApproved(claimId)
+            && (ownsClaim(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                )
+                || claimReportOwner(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                ));
+
+        allow create, update: if signedIn()
+            && claimIsApproved(claimId)
+            && request.auth.uid == contactUserId
+            && (ownsClaim(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                )
+                || claimReportOwner(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                ))
+            && request.resource.data.keys().hasOnly([
+                'userId', 'phone', 'updatedAt'
+            ])
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.phone is string
+            && request.resource.data.phone.matches(
+                '^(\\+[1-9][0-9]{7,14}|[0-9]{7,15})$'
+            )
+            && request.resource.data.updatedAt == request.time;
+
+        allow delete: if signedIn()
+            && claimIsApproved(claimId)
+            && request.auth.uid == contactUserId
+            && (ownsClaim(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                )
+                || claimReportOwner(
+                    get(/databases/$(database)/documents/claims/$(claimId)).data
+                ));
+      }
+
+      match /messages/{messageId} {
+        allow read: if claimCanChat(claimId)
+                && (ownsClaim(
+                        get(/databases/$(database)/documents/claims/$(claimId)).data
+                    )
+                    || claimReportOwner(
+                        get(/databases/$(database)/documents/claims/$(claimId)).data
+                    ));
+
+        allow create: if claimCanChat(claimId)
+                && (ownsClaim(
+                        get(/databases/$(database)/documents/claims/$(claimId)).data
+                    )
+                    || claimReportOwner(
+                        get(/databases/$(database)/documents/claims/$(claimId)).data
+                    ))
+                && request.resource.data.keys().hasOnly([
+                    'senderId', 'text', 'createdAt'
+                ])
+                && request.resource.data.keys().hasAll([
+                    'senderId', 'text', 'createdAt'
+                ])
+                && request.resource.data.senderId == request.auth.uid
+                && request.resource.data.text is string
+                && request.resource.data.text.size() > 0
+                && request.resource.data.text.size() <= 2000
+                && request.resource.data.createdAt == request.time;
+      }
+    }
+
+    match /moderation_reports/{reportId}/reporters/{reporterId} {
+      allow read: if isAdmin()
+          || (signedIn() && reporterId == request.auth.uid);
+
+      allow create: if signedIn()
+          && reporterId == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            'reportId', 'reporterId', 'reason', 'details', 'status', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'reportId', 'reporterId', 'reason', 'details', 'status', 'createdAt'
+          ])
+          && request.resource.data.reportId == reportId
+          && request.resource.data.reporterId == request.auth.uid
+          && request.resource.data.reason in [
+            'Inappropriate content',
+            'Possible scam',
+            'Personal information',
+            'Other'
+          ]
+          && request.resource.data.details is string
+          && request.resource.data.details.size() <= 500
+          && request.resource.data.status == 'open'
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.status == 'active'
+          && get(/databases/$(database)/documents/reports/$(reportId))
+              .data.userId != request.auth.uid;
+
+      allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'reviewedAt', 'reviewedBy'])
+          && request.resource.data.status in ['dismissed', 'removed']
+          && request.resource.data.reviewedAt == request.time
+          && request.resource.data.reviewedBy == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    match /matches/{matchId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAdmin()
+          || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, delete: if false;
+      allow update: if signedIn()
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['read'])
+          && request.resource.data.read is bool;
+    }
+
+    match /handover_audit/{auditId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
